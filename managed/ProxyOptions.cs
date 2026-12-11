@@ -1,18 +1,37 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 
 internal sealed class ProxyOptions
 {
-    internal int Port = 17777;
+    internal const string DefaultHost = "127.0.0.1";
+    internal const int DefaultPort = 7890;
+    internal string Host = DefaultHost;
+    internal int Port = DefaultPort;
     internal string Protocol = "socks5";
     internal string Username = "";
     internal string PasswordProtected = "";
     internal string Label => Protocol == "http" ? "HTTP CONNECT" : "SOCKS5";
 
+    internal string Endpoint => (Host.IndexOf(':') >= 0 ? "[" + Host + "]" : Host) + ":" + Port;
+
+    private void ValidateHost(bool chinese)
+    {
+        string host = Host.Trim();
+        if (host.StartsWith("[", StringComparison.Ordinal) && host.EndsWith("]", StringComparison.Ordinal) &&
+            IPAddress.TryParse(host, out var bracketed) && bracketed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            host = host.Substring(1, host.Length - 2);
+        if (host.IndexOfAny(new[] {'/', '\\', '?', '#', '@', '[', ']', ' ', '\t', '\r', '\n', '\0'}) >= 0 ||
+            (!IPAddress.TryParse(host, out _) && (host.IndexOf(':') >= 0 || Uri.CheckHostName(host) != UriHostNameType.Dns)))
+            throw new IOException(chinese ? "请输入有效的代理主机名或 IP 地址，端口请单独填写。" : "Enter a valid proxy hostname or IP address. Enter the port separately.");
+        Host = host;
+    }
+
     internal void Validate(string password, bool chinese = true)
     {
+        ValidateHost(chinese);
         if (Port < 1 || Port > 65535) throw new IOException(chinese ? "代理端口必须在 1 到 65535 之间。" : "Proxy port must be between 1 and 65535.");
         if (Protocol != "http" && Protocol != "socks5") throw new IOException(chinese ? "代理协议必须是 SOCKS5 或 HTTP CONNECT。" : "Select SOCKS5 or HTTP CONNECT.");
         if (Username.IndexOfAny(new[] {'\r', '\n', '\0'}) >= 0 || (Protocol == "http" && Username.Contains(":")))

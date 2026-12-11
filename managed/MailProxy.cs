@@ -25,7 +25,7 @@ internal static class MailProxy
         var root = json.RootElement;
         return new ProxyOptions
         {
-            Port = port, Protocol = ReadString(root, "protocol", "socks5"),
+            Host = ReadString(root, "host", ProxyOptions.DefaultHost), Port = port, Protocol = ReadString(root, "protocol", "socks5"),
             Username = ReadString(root, "username", ""), PasswordProtected = ReadString(root, "passwordProtected", "")
         };
     }
@@ -41,7 +41,7 @@ internal static class MailProxy
     {
         var options = ReadOptions();
         options.Validate(options.ReadPassword());
-        return options.Label + " endpoint 127.0.0.1:" + options.Port;
+        return options.Label + " endpoint " + options.Endpoint;
     }
 
     internal static bool IsLocal(string host) => host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
@@ -67,14 +67,14 @@ internal static class MailProxy
             string password = options.ReadPassword();
             options.Validate(password);
             configValid = true;
-            StartupHook.Log("[CONFIG][OK] " + options.Label + " endpoint 127.0.0.1:" + options.Port);
-            client = new TcpClient(AddressFamily.InterNetwork) { LingerState = new LingerOption(true, 0) };
-            await client.ConnectAsync(IPAddress.Loopback, options.Port, deadline.Token).ConfigureAwait(false);
+            StartupHook.Log("[CONFIG][OK] " + options.Label + " endpoint " + options.Endpoint);
+            client = new TcpClient() { LingerState = new LingerOption(true, 0) };
+            await client.ConnectAsync(options.Host, options.Port, deadline.Token).ConfigureAwait(false);
             if (options.Protocol == "http")
                 await HttpTunnel.Connect(client.GetStream(), host, port, options.Username, password, deadline.Token).ConfigureAwait(false);
             else
                 await SocksConnect(client.GetStream(), host, port, options.Username, password, deadline.Token).ConfigureAwait(false);
-            StartupHook.Log("[" + protocol + "][OK] " + options.Label + " " + options.Port + " connected " + host + ":" + port);
+            StartupHook.Log("[" + protocol + "][OK] " + options.Label + " " + options.Port + " connected " + host + ":" + port + " via " + options.Endpoint);
             return client;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -86,7 +86,7 @@ internal static class MailProxy
         {
             client?.Dispose();
             string description = e is OperationCanceledException ? "connection or handshake timed out" : e is JsonException ? "invalid proxy configuration JSON" : e.Message;
-            string message = (options == null ? "Proxy configuration" : options.Label + " 127.0.0.1:" + options.Port) +
+            string message = (options == null ? "Proxy configuration" : options.Label + " " + options.Endpoint) +
                 " failed for " + host + ":" + port + " (" + description + ")";
             if (!configValid) StartupHook.Log("[CONFIG][FAIL] " + description);
             StartupHook.Log("[" + protocol + "][FAIL] " + message);

@@ -14,7 +14,8 @@ using Microsoft.Win32;
 internal sealed class ProxyPanel : Form
 {
     private readonly TextBox path = new TextBox();
-    private readonly NumericUpDown port = new NumericUpDown { Minimum = 1, Maximum = 65535, Value = 17777 };
+    private readonly TextBox host = new TextBox { Text = ProxyOptions.DefaultHost };
+    private readonly NumericUpDown port = new NumericUpDown { Minimum = 1, Maximum = 65535, Value = ProxyOptions.DefaultPort };
     private readonly ModernComboBox protocol = new ModernComboBox { Dock = DockStyle.Fill };
     private readonly TextBox username = new TextBox();
     private readonly TextBox password = new TextBox { UseSystemPasswordChar = true };
@@ -24,7 +25,6 @@ internal sealed class ProxyPanel : Form
     private readonly Label titleLabel = new Label { Text = "eMClient-Proxy", AutoSize = true, ForeColor = PanelPalette.TextPrimary, Margin = new Padding(0) };
     private readonly Label subtitleLabel = new Label { AutoSize = true, ForeColor = PanelPalette.TextSecondary, Margin = new Padding(0, 2, 0, 0) };
     private readonly BadgeLabel versionBadge = new BadgeLabel { Margin = new Padding(10, 9, 0, 0) };
-    private readonly BadgeLabel hostBadge = new BadgeLabel { Text = "127.0.0.1", Margin = new Padding(0) };
     private readonly Label locationCaption = new Label { AutoSize = true, ForeColor = PanelPalette.TextPrimary, Margin = new Padding(0, 0, 0, 10) };
     private readonly Label proxyCaption = new Label { AutoSize = true, ForeColor = PanelPalette.TextPrimary, Margin = new Padding(0) };
     private readonly Label hint = new Label { AutoSize = true, ForeColor = PanelPalette.TextSecondary, Margin = new Padding(0, 10, 0, 0) };
@@ -163,10 +163,7 @@ internal sealed class ProxyPanel : Form
         proxyHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         proxyHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         Localize(() => proxyCaption.Text = T("代理设置", "Proxy settings"));
-        hostBadge.SetColors(Color.FromArgb(241, 245, 249), Color.FromArgb(209, 219, 232), PanelPalette.TextSecondary);
-        hostBadge.Anchor = AnchorStyles.Right;
         proxyHeader.Controls.Add(proxyCaption, 0, 0);
-        proxyHeader.Controls.Add(hostBadge, 1, 0);
         proxyStack.Controls.Add(proxyHeader, 0, 0);
 
         var fields = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 4, Margin = new Padding(0), BackColor = Color.Transparent };
@@ -175,6 +172,7 @@ internal sealed class ProxyPanel : Form
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
+        var hostFrame = new RoundedInputBox(host) { Dock = DockStyle.Fill };
         var portFrame = new RoundedInputBox(port) { Dock = DockStyle.Fill };
         var usernameFrame = new RoundedInputBox(username) { Dock = DockStyle.Fill };
         var passwordFrame = new RoundedInputBox(password) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 6, 0) };
@@ -188,19 +186,21 @@ internal sealed class ProxyPanel : Form
         passwordBox.Controls.Add(togglePassword, 1, 0);
 
         AddField(fields, "协议", "Protocol", protocol, 0, 0);
-        AddField(fields, "端口", "Port", portFrame, 2, 0, port);
-        AddField(fields, "代理账号", "Username", usernameFrame, 0, 1, username);
-        AddField(fields, "代理密码", "Password", passwordBox, 2, 1, password);
+        AddField(fields, "代理地址", "Host", hostFrame, 0, 1, host);
+        AddField(fields, "端口", "Port", portFrame, 2, 1, port);
+        AddField(fields, "代理账号", "Username", usernameFrame, 0, 2, username);
+        AddField(fields, "代理密码", "Password", passwordBox, 2, 2, password);
         Localize(() =>
         {
+            NativeUi.SetCueBanner(host, ProxyOptions.DefaultHost);
             NativeUi.SetCueBanner(username, T("可选，非邮箱账号", "Optional (proxy user)"));
             NativeUi.SetCueBanner(password, T("可选", "Optional"));
             UpdatePasswordToggleText();
         });
         proxyStack.Controls.Add(fields, 0, 1);
 
-        Localize(() => hint.Text = T("地址固定为 127.0.0.1。代理无需认证时，账号和密码均可留空。",
-            "Proxy host: 127.0.0.1. Leave username and password blank if authentication is not required."));
+        Localize(() => hint.Text = T("代理地址可填主机名或 IP 地址。代理无需认证时，账号和密码均可留空。",
+            "Enter a proxy hostname or IP address. Leave credentials blank if authentication is not required."));
         proxyStack.Controls.Add(hint, 0, 2);
         proxyCard.Controls.Add(proxyStack);
         Row(proxyCard);
@@ -235,12 +235,11 @@ internal sealed class ProxyPanel : Form
         Localize(() =>
         {
             Text = T("eMClient-Proxy 控制面板", "eMClient-Proxy Control Panel");
-            subtitleLabel.Text = T("为 eM Client 提供本地 SOCKS5 / HTTP CONNECT 邮件代理", "Local SOCKS5 / HTTP CONNECT mail proxy for eM Client");
+            subtitleLabel.Text = T("为 eM Client 提供 SOCKS5 / HTTP CONNECT 邮件代理", "SOCKS5 / HTTP CONNECT mail proxy for eM Client");
         });
 
         var badgeFont = staticFonts.Track(NativeUi.CreateUiFont(false, 8.5f, FontStyle.Bold));
         versionBadge.Font = badgeFont;
-        hostBadge.Font = badgeFont;
 
         ClientSize = new Size(760, 496);
         MinimumSize = new Size(680, 460);
@@ -522,7 +521,8 @@ internal sealed class ProxyPanel : Form
         {
             loadedPath = directory;
             path.Text = directory;
-            port.Value = 17777;
+            host.Text = ProxyOptions.DefaultHost;
+            port.Value = ProxyOptions.DefaultPort;
             protocol.SelectedIndex = 0;
             username.Clear();
             password.Clear();
@@ -534,10 +534,12 @@ internal sealed class ProxyPanel : Form
                 var json = ReadObject(config);
                 var options = new ProxyOptions
                 {
+                    Host = Setting(json, "host", ProxyOptions.DefaultHost),
                     Port = json.TryGetValue("port", out var valuePort) && valuePort is int savedPort ? savedPort : 0,
                     Protocol = Setting(json, "protocol", "socks5"), Username = Setting(json, "username", ""),
                     PasswordProtected = Setting(json, "passwordProtected", "")
                 };
+                host.Text = options.Host;
                 if (options.Port >= 1 && options.Port <= 65535) port.Value = options.Port;
                 protocol.SelectedIndex = options.Protocol == "http" ? 1 : 0;
                 username.Text = options.Username;
@@ -659,11 +661,11 @@ internal sealed class ProxyPanel : Form
             string settings = null;
             if (action != "Uninstall")
             {
-                var options = new ProxyOptions { Port = (int)port.Value, Protocol = protocol.SelectedIndex == 1 ? "http" : "socks5", Username = username.Text };
+                var options = new ProxyOptions { Host = host.Text, Port = (int)port.Value, Protocol = protocol.SelectedIndex == 1 ? "http" : "socks5", Username = username.Text };
                 options.Validate(password.Text, language.IsChinese);
                 options.SetPassword(password.Text);
                 settings = Path.Combine(temp, "settings.json");
-                File.WriteAllText(settings, new JavaScriptSerializer().Serialize(new { port = options.Port, protocol = options.Protocol, username = options.Username, passwordProtected = options.PasswordProtected }), new UTF8Encoding(false));
+                File.WriteAllText(settings, new JavaScriptSerializer().Serialize(new { host = options.Host, port = options.Port, protocol = options.Protocol, username = options.Username, passwordProtected = options.PasswordProtected }), new UTF8Encoding(false));
             }
             ShowFeedback("正在处理，Windows 可能会请求管理员权限。", "Working… Windows may request administrator approval.", false, true);
             await Task.Run(() => Apply(action, directory, settings, temp));

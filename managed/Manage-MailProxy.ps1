@@ -3,10 +3,11 @@
 param(
     [Parameter(Mandatory, Position=0)][ValidateSet('Install','Save','Status','Uninstall')][string]$Action,
     [string]$InstallDir = (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'eM Client'),
-    [ValidateRange(1,65535)][int]$Port = 17777,
+    [ValidateRange(1,65535)][int]$Port = 7890,
     [string]$SettingsFile,
     [switch]$Quiet,
-    [ValidateSet('en','zh')][string]$Language = 'en'
+    [ValidateSet('en','zh')][string]$Language = 'en',
+    [string]$ProxyHost = '127.0.0.1'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -26,6 +27,20 @@ $ownsFolder = Join-Path $folder $marker
 $packageFiles = @('eMClient.Proxy.Managed.dll','0Harmony.dll','Harmony-LICENSE.txt')
 $utf8 = [Text.UTF8Encoding]::new($false)
 
+function Normalize-ProxyHost([string]$Value) {
+    $address = $Value.Trim()
+    $ip = $null
+    if ($address.StartsWith('[') -and $address.EndsWith(']') -and
+        [Net.IPAddress]::TryParse($address, [ref]$ip) -and $ip.AddressFamily -eq 'InterNetworkV6') {
+        $address = $address.Substring(1, $address.Length - 2)
+    }
+    if ($address -match '[/\\?#@\[\]\s\x00]' -or
+        (![Net.IPAddress]::TryParse($address, [ref]$ip) -and ($address.Contains(':') -or [Uri]::CheckHostName($address) -ne 'Dns'))) {
+        throw (LocalText 'Enter a valid proxy hostname or IP address. Enter the port separately.' '请输入有效的代理主机名或 IP 地址，端口请单独填写。')
+    }
+    return $address
+}
+
 function Read-Settings([string]$Path) {
     $file = Get-Item -LiteralPath $Path
     if ($file.Length -gt 4096) { throw (LocalText 'Proxy settings exceed 4096 bytes.' '代理配置超过 4096 字节。') }
@@ -33,8 +48,8 @@ function Read-Settings([string]$Path) {
     if (($values.port -isnot [int] -and $values.port -isnot [long]) -or $values.port -lt 1 -or $values.port -gt 65535) {
         throw (LocalText 'Proxy port must be an integer from 1 to 65535.' '代理端口必须是 1 到 65535 之间的整数。')
     }
-    $result = [ordered]@{port=[int]$values.port; protocol='socks5'; username=''; passwordProtected=''}
-    foreach ($key in 'protocol','username','passwordProtected') {
+    $result = [ordered]@{host='127.0.0.1'; port=[int]$values.port; protocol='socks5'; username=''; passwordProtected=''}
+    foreach ($key in 'host','protocol','username','passwordProtected') {
         $property = $values.PSObject.Properties[$key]
         if ($property) {
             if ($property.Value -isnot [string]) { throw (LocalText "Invalid setting: $key" "配置字段无效：$key") }
@@ -45,7 +60,13 @@ function Read-Settings([string]$Path) {
     if ([string]::IsNullOrEmpty($result.username) -ne [string]::IsNullOrEmpty($result.passwordProtected)) {
         throw (LocalText 'Proxy authentication requires a username and password.' '代理认证需要同时填写账号和密码。')
     }
+    $result.host = Normalize-ProxyHost $result.host
     return $result
+}
+
+function Format-ProxyEndpoint($Settings) {
+    $address = if ($Settings.host.Contains(':')) { '[' + $Settings.host + ']' } else { $Settings.host }
+    return ('{0}:{1}' -f $address,$Settings.port)
 }
 
 function Write-Atomic([string]$Path, [string]$Content) {
@@ -89,7 +110,7 @@ try {
         Write-Output ('Plugin DLL present: ' + (Test-Path -LiteralPath $hook -PathType Leaf))
         if (Test-Path -LiteralPath $config -PathType Leaf) {
             $settings = Read-Settings $config
-            Write-Output ('Proxy: {0} 127.0.0.1:{1}, authentication: {2}' -f $settings.protocol,$settings.port,[bool]$settings.username)
+            Write-Output ('Proxy: {0} {1}, authentication: {2}' -f $settings.protocol,(Format-ProxyEndpoint $settings),[bool]$settings.username)
         }
         Write-Output "Log: $log"
         if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 20 }
@@ -124,7 +145,9 @@ try {
     $oldConfig = if ([IO.File]::Exists($config)) { [IO.File]::ReadAllText($config) } else { $null }
     $settings = if ($SettingsFile) { Read-Settings $SettingsFile }
         elseif ($null -ne $oldConfig) { Read-Settings $config }
-        else { [ordered]@{port=$Port;protocol='socks5';username='';passwordProtected=''} }
+        else { [ordered]@{host=(Normalize-ProxyHost $ProxyHost);port=$Port;protocol='socks5';username='';passwordProtected=''} }
+    if (!$SettingsFile -and $null -ne $oldConfig -and $PSBoundParameters.ContainsKey('ProxyHost')) { $settings.host = Normalize-ProxyHost $ProxyHost }
+    if (!$SettingsFile -and $null -ne $oldConfig -and $PSBoundParameters.ContainsKey('Port')) { $settings.port = $Port }
     $serialized = $settings | ConvertTo-Json -Compress
     if ($utf8.GetByteCount($serialized) -gt 4096) { throw (LocalText 'Proxy settings exceed 4096 bytes.' '代理配置超过 4096 字节。') }
     if ($Action -eq 'Save') {
@@ -186,5 +209,5 @@ try {
             Remove-Item -LiteralPath $stage -ErrorAction SilentlyContinue
         }
     }
-    if (!$Quiet) { Write-Output ('Installed IMAP, SMTP and POP3 proxy. {0} 127.0.0.1:{1}. Start eM Client normally.' -f $settings.protocol,$settings.port) }
+    if (!$Quiet) { Write-Output ('Installed IMAP, SMTP and POP3 proxy. {0} {1}. Start eM Client normally.' -f $settings.protocol,(Format-ProxyEndpoint $settings)) }
 } finally { if ($lock) { $lock.Dispose() } }

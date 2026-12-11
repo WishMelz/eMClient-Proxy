@@ -16,11 +16,11 @@ Windows 上的 eM Client 10.x 邮件代理。使用本地 SOCKS5 或 HTTP CONNEC
 
 1. 从 Releases 下载 `eMClient-Proxy-vX.Y.Z.zip`，完整解压到独立目录，双击 `eMClient-Proxy.exe`。
 2. 面板会自动识别安装位置。也可以手动输入目录，或点击「浏览」选择 `MailClient.exe`。
-3. 填写本地代理端口并选择 SOCKS5 或 HTTP CONNECT。代理地址固定为 `127.0.0.1`。混合端口可以选 SOCKS5。需要认证时填写**代理**账号和密码，无认证时两项留空。HTTP CONNECT 支持 Basic 认证，代理需允许目标邮件端口。
+3. 填写代理地址和端口并选择 SOCKS5 或 HTTP CONNECT。新配置默认使用 `127.0.0.1:7890`。主机名、IPv4 和 IPv6 地址均可手动填写，端口单独输入。混合端口可以选 SOCKS5。需要认证时填写**代理**账号和密码，无认证时两项留空。HTTP CONNECT 支持 Basic 认证，代理需允许目标邮件端口。
 4. 完全退出 eM Client，点击「一键安装 / 升级」，确认 Windows 的管理员权限请求。完成后从原快捷方式启动 eM Client。
 5. 修改端口或认证后点「保存配置」。新连接使用新设置，已有长连接会继续使用原隧道，直到断开或重启客户端。
 
-端口配置保存在 `MailClient.exe` 同级的 `MailClient.proxy.json`。密码使用 Windows DPAPI 加密，面板和 eM Client 应在同一个 Windows 用户下使用。换用户或迁移设备后，重新输入代理密码。
+代理地址和端口保存在 `MailClient.exe` 同级的 `MailClient.proxy.json`。密码使用 Windows DPAPI 加密，面板和 eM Client 应在同一个 Windows 用户下使用。换用户或迁移设备后，重新输入代理密码。已有配置保留已保存的端口，缺少代理地址的旧配置使用本机回环地址。
 
 ### 界面语言与实时日志
 
